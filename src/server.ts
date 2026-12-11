@@ -17,6 +17,31 @@ const PORT = process.env.PORT || 3000;
 const activeTranscodes = new Set<string>();
 let publishInProgress = false;
 
+const adminPassword = process.env.ADMIN_PASSWORD;
+if (!adminPassword || adminPassword.length < 16) {
+  throw new Error('ADMIN_PASSWORD must be configured with at least 16 characters');
+}
+
+const sessionSecret = process.env.SESSION_SECRET;
+if (!sessionSecret || sessionSecret.length < 32) {
+  throw new Error('SESSION_SECRET must be configured with at least 32 characters');
+}
+
+const secureCookieSetting = process.env.SESSION_COOKIE_SECURE;
+if (secureCookieSetting !== undefined && !['true', 'false'].includes(secureCookieSetting)) {
+  throw new Error('SESSION_COOKIE_SECURE must be either true or false');
+}
+const secureCookies = secureCookieSetting !== 'false';
+
+const trustProxyHopsSetting = process.env.TRUST_PROXY_HOPS;
+if (trustProxyHopsSetting) {
+  const trustProxyHops = Number(trustProxyHopsSetting);
+  if (!Number.isInteger(trustProxyHops) || trustProxyHops < 1) {
+    throw new Error('TRUST_PROXY_HOPS must be a positive integer');
+  }
+  app.set('trust proxy', trustProxyHops);
+}
+
 function startBackgroundTranscode(slug: string): void {
   if (activeTranscodes.has(slug)) {
     return;
@@ -82,17 +107,65 @@ fs.mkdirSync(path.join(CONTENT_DIR, 'videos'), { recursive: true });
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
+app.use((req, res, next) => {
+  if (secureCookies && !req.secure) {
+    res.status(403).send('HTTPS is required');
+    return;
+  }
+  next();
+});
 app.use(
   session({
-    secret: process.env.SESSION_SECRET || 'changeme-set-SESSION_SECRET',
+    secret: sessionSecret,
     resave: false,
     saveUninitialized: false,
-    cookie: { maxAge: 24 * 60 * 60 * 1000, sameSite: 'strict' },
+    cookie: {
+      maxAge: 24 * 60 * 60 * 1000,
+      sameSite: 'strict',
+      httpOnly: true,
+      secure: secureCookies,
+    },
   })
 );
 
-// Serve uploaded content (HLS, thumbs) for the admin UI
-app.use('/content', express.static(CONTENT_DIR));
+function isPublicVideoAsset(requestPath: string): boolean {
+  const match = /^\/videos\/([a-zA-Z0-9_-]+)\/(.+)$/.exec(requestPath);
+  if (!match) {
+    return false;
+  }
+
+  const [, slug, assetPath] = match;
+  const video = getVideo(slug);
+  if (!video?.meta.published) {
+    return false;
+  }
+
+  if (
+    ['thumb1.jpg', 'thumb2.jpg', 'thumb3.jpg', 'thumb4.jpg', 'thumb5.jpg', 'custom-thumb.jpg']
+      .includes(assetPath)
+  ) {
+    return true;
+  }
+
+  if (
+    video.meta.subtitlesFile === assetPath &&
+    path.basename(assetPath) === assetPath &&
+    assetPath.endsWith('.vtt')
+  ) {
+    return true;
+  }
+
+  return /^hls\/(?:master\.m3u8|(?:360|480|720|1080)\/(?:index\.m3u8|seg\d+\.ts))$/.test(assetPath);
+}
+
+// Expose only assets needed by published videos; protect all other content.
+app.use('/content', (req, res, next) => {
+  if (isPublicVideoAsset(req.path)) {
+    next();
+    return;
+  }
+  requireAuth(req, res, next);
+}, express.static(CONTENT_DIR));
 app.use('/preview', requireAuth, express.static(PREVIEW_DIR));
 
 // Multer for video uploads — write directly to content dir to avoid cross-device moves

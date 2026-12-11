@@ -23,8 +23,10 @@ Super-lightweight self-hosted CMS and static site generator for short-form verti
 
 2. Edit `.env`:
 
-   - `ADMIN_PASSWORD` = admin login password
-   - `SESSION_SECRET` = random string
+   - `ADMIN_PASSWORD` = a strong password of at least 16 characters
+   - `SESSION_SECRET` = a random secret of at least 32 characters (for example, `openssl rand -hex 32`)
+   - `SESSION_COOKIE_SECURE` = keep `true` when accessed through HTTPS; set to `false` only for local HTTP development
+   - `TRUST_PROXY_HOPS` = trusted reverse-proxy hop count when TLS terminates at a proxy (default `1`; adjust for your topology)
    - `S3_BUCKET`, `S3_REGION` for publishing
    - `CF_DISTRIBUTION_ARN` to invalidate CloudFront cache after publish (optional)
 
@@ -37,6 +39,8 @@ Super-lightweight self-hosted CMS and static site generator for short-form verti
 4. Open admin:
 
    - http://localhost:3000/admin/login
+
+   For local HTTP development only, set `SESSION_COOKIE_SECURE=false` in `.env`. The Compose port is bound to localhost; use an HTTPS reverse proxy for remote access and leave secure cookies enabled. Do not expose the app directly over HTTP.
 
 ## Uploading content
 
