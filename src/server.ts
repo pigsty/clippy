@@ -33,14 +33,12 @@ if (secureCookieSetting !== undefined && !['true', 'false'].includes(secureCooki
 }
 const secureCookies = secureCookieSetting !== 'false';
 
-const trustProxyHopsSetting = process.env.TRUST_PROXY_HOPS;
-if (trustProxyHopsSetting) {
-  const trustProxyHops = Number(trustProxyHopsSetting);
-  if (!Number.isInteger(trustProxyHops) || trustProxyHops < 1) {
-    throw new Error('TRUST_PROXY_HOPS must be a positive integer');
-  }
-  app.set('trust proxy', trustProxyHops);
+const trustProxyHopsSetting = process.env.TRUST_PROXY_HOPS ?? '1';
+const trustProxyHops = Number(trustProxyHopsSetting);
+if (!Number.isInteger(trustProxyHops) || trustProxyHops < 1) {
+  throw new Error('TRUST_PROXY_HOPS must be a positive integer');
 }
+app.set('trust proxy', trustProxyHops);
 
 function startBackgroundTranscode(slug: string): void {
   if (activeTranscodes.has(slug)) {
